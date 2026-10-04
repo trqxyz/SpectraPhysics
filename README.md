@@ -63,6 +63,12 @@ reuses its collision boxes, so a player tick costs about 3 µs (`node bench/tick
 slabs, fences, water, cobwebs and honey). `node bench/trajectory.js --check` compares a fingerprint of every
 simulated position with `bench/baseline.json`, which is how optimisations are checked to change nothing.
 
+`node bench/pathfinder.js` measures the pathfinder: a look-ahead copy of the player costs about 1 µs (14 µs with
+`structuredClone`); a 180-move search that holds the bot's thread for 25 ms per tick on it takes 0.1 ms of that
+thread on a worker; the chunk route of a long trip takes about 2 ms. With `sharedChunks`, three bots standing
+together used 17% less heap in a test world (46.5 → 38.6 MB); the saving grows with the number of bots and the
+density of the terrain.
+
 ## Installation
 
 ```bash
@@ -115,6 +121,19 @@ More in [`examples/`](examples).
 | `turnSpeed` | `35` | maximum rotation per tick in degrees |
 | `brand` | `'vanilla'` | client brand sent to the server |
 | `debug` | `false` | `true` logs every outgoing packet, or pass a function `(...args) => {}` |
+| `autoEat` | `false` | `true`, or settings: `{ minFood, minHealth, emergencyHealth }` |
+| `autoArmor` | `false` | wear the best armor in the inventory |
+| `autoWeapon` | `false` | switch to the best weapon in the hotbar before a hit |
+| `dropJunk` | `false` | `true`, or `{ items, keep, onlyWhenFull }`: throw away junk when the inventory is full |
+| `mlg` | `true` | land in water from a bucket when a fall would hurt |
+
+`createBot` from this package also takes:
+
+| option | |
+|---|---|
+| `spectra` | the options above |
+| `lite` | leave out mineflayer plugins most bots don't use (books, anvils, villagers, scoreboards, titles, sounds, particles, …) and use a 6 chunk view distance unless `viewDistance` is given |
+| `sharedChunks` | bots of one process on the same server keep a single copy of each chunk column (not for servers that send different chunk contents per player) |
 
 ### Bot API
 
@@ -126,8 +145,21 @@ Added:
 
 - `bot.spectra.player` – the simulated player (`pos`, `vel`, `yRot`, `xRot`, `onGround`, `horizontalCollision`, `fallDistance`, `sprinting`, `abilities`, …)
 - `bot.spectra.flags` – version switches in effect for the connected protocol
-- `bot.spectra.world` – block and fluid lookups used by the engine
-- event `clientLoaded` – 1.21.4+, emitted when `player_loaded` is sent
+- `bot.spectra.world` – block and fluid lookups used by the engine (with `world.border`)
+- `bot.spectra.dig(block, { collect })` – break a block tick by tick like the game client; `collect: true` also
+  picks up what it drops
+- `bot.spectra.place(against, face, { item })` – place a block against a face (0-5 or a normal vector): the
+  crosshair is turned onto the face first, the eyes must see it, one click per 4 ticks
+- `bot.spectra.useOn(options)` – any right click on a block face (doors, buckets, …)
+- `bot.spectra.collect({ radius, timeout, filter })` – walk to dropped items, wait out the pickup delay and check
+  they were taken
+- `bot.spectra.eat()`, `equipArmor()`, `equipFor(block)`, `equipWeapon()`, `dropJunk()`, `withInventory(work)` –
+  inventory work happens with the player standing still, one click per tick, and the inventory closed after
+- `bot.spectra.autoEat`, `autoArmor`, `mlg`, `tools` – settings of the automatic behaviours (`enabled`, …)
+- `bot.elytraFly()` – opens the elytra in the air (a jump press, like the game)
+- `bot.spectra.turnSpeed` – degrees the mouse turns per tick at most, changeable at any time
+- `bot.spectra.nextRotation()` – the rotation a click queued now will carry (after the next turn step)
+- events `clientLoaded` (1.21.4+, when `player_loaded` is sent), `mlg_start`, `mlg_placed`, `mlg_done`
 
 ### Pathfinder
 
@@ -150,11 +182,27 @@ bot.once('spawn', async () => {
   which corners can be cut
 - turning goes through the mouse model; blocks are broken tick by tick like the game client (face in view,
   progress and swing every tick, 5 ticks between blocks), also available as `bot.spectra.dig(block)`
-- the route is planned again when blocks on it change, the goal moves or the bot gets stuck
+- places blocks when there is no other way or it is much shorter: pillars up, bridges over gaps (sneaking
+  backwards to the edge and clicking the side of the floor block, as players do) and staircases from both;
+  only full blocks with a default state are used (`settings.scaffoldingBlocks`), and a path never needs more
+  blocks than the inventory has
+- opens wooden doors and fence gates on the way (iron ones only when already open)
+- swims straight for the furthest part of the route in sight, holds the depth the route needs (down to the
+  bottom of a node under a low ceiling), and crosses deep water a block under the surface swimming fast
+- sprint-jumps along long straight stretches when the engine shows the jumps land on the way (`sprintJump`)
+- keeps a margin from lava and hostile mobs and walks around other players when there is room
+- the route is planned again when blocks on it change or the bot gets stuck; a moving goal (`GoalFollow`) is
+  patched instead: the route is cut where the goal is now reached, or a few steps are added to its end
+- searches run on a worker thread shared by all bots of the process: the bot's own thread only sends the chunks
+  once and block changes after that (`settings.worker = false` searches on the bot's thread, spread over ticks)
+- far goals are reached in legs: a route over chunks (water, lava, cliffs and caves cost more) picks a waypoint
+  about `segmentLength` blocks ahead, and the next leg is searched while the current one is walked
 - goals: `GoalBlock`, `GoalNear`, `GoalXZ`, `GoalNearXZ`, `GoalY`, `GoalGetToBlock`, `GoalLookAtBlock`,
   `GoalFollow`, `GoalCompositeAny`, `GoalCompositeAll`, `GoalInvert`
-- `bot.pathfinder.settings`: `canDig`, `allowParkour`, `allowLongParkour`, `allowSprinting`, `maxDropDown`,
-  `thinkTimeout`, `tickTimeout`; events `path_update`, `path_reset`, `path_stop`, `goal_reached`, `goal_updated`
+- `bot.pathfinder.settings`: `canDig`, `allowPlace`, `scaffoldingBlocks`, `allowParkour`, `allowLongParkour`,
+  `allowSprinting`, `maxDropDown`, `avoidMobs`, `avoidPlayers`, `avoidLava`, `worker`, `longDistance`,
+  `segmentLength`, `sprintJump`, `thinkTimeout`, `tickTimeout`; events `path_update`, `path_reset`, `path_stop`,
+  `goal_reached`, `goal_updated`
 
 mineflayer-pathfinder works too: `bot.physics.simulatePlayer` runs its look-ahead on this engine.
 
@@ -196,8 +244,9 @@ See [`test/helpers.js`](test/helpers.js) for a complete in-memory world.
 - creative flight, including toggling with a double jump and landing
 - knockback and explosion velocity, 1.21.2+ relative teleports with velocity
 - riding boats (client-controlled) and minecarts
-
-Not simulated yet: elytra flight, riptide, world border.
+- elytra gliding (opening with a jump in the air, closing when the server says so) and firework rocket boosts
+- riptide tridents in water or rain
+- the world border as a wall, also while it grows or shrinks
 
 ## Tests
 
@@ -215,10 +264,15 @@ powder snow, ice, soul sand, pushing, item use, and the position reporting thres
 lib/engine          world access, collisions, version switches, boat
 lib/engine/player   the player tick: input, fluids, blocks under the player, move, travel, block effects and their
                     traversal order, pose, pushing
-lib/pathfinder      goals, terrain, moves, A*, block breaking and the path follower
+lib/engine/raycast  the crosshair: which face of which block the look ray hits
+lib/pathfinder      goals, terrain, moves, A* (also on worker threads), the chunk route for long trips, block
+                    breaking and the path follower
+lib/actions         right clicks on blocks (placing, doors, buckets) and the water bucket landing
+lib/plugins         inventory handling, eating, armor, tools and junk, picking up items
+lib/world           chunk columns shared between bots
 lib/client          mineflayer integration: controls, teleports, server packets, position reporting, riding, item use,
                     entity interaction, registry tables, protocol fixes, the shared clock
-bench               tick cost and bit-exact output fingerprints
+bench               tick cost, bit-exact output fingerprints, pathfinder optimisations
 ```
 
 ## License

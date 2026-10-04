@@ -36,8 +36,12 @@ function makeWorld (version) {
   function fill (x0, y0, z0, x1, y1, z1, name, props) {
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) set(x, y, z, name, props)
   }
+  world.getColumns = () => [...columns].map(([k, column]) => {
+    const [chunkX, chunkZ] = k.split(',')
+    return { chunkX, chunkZ, column }
+  })
   const bot = { registry, world, game: { minY, height, gameMode: 'survival' } }
-  return { registry, bot, set, fill }
+  return { registry, bot, set, fill, column, columns, state }
 }
 
 function makePlayer (version, setup) {
