@@ -12,6 +12,10 @@ so positions, velocities and packet timing match a vanilla player tick for tick.
 
 Supported versions: **1.16.5 – 26.1** (every version mineflayer supports in that range).
 
+The engine itself also knows the movement rules of **26.2, 26.3, 26.4 and 26.4.1**. Connecting with those protocols
+needs mineflayer and minecraft-data releases that carry their data, which do not exist yet; until then join such a
+server as a 26.1 client when it runs ViaVersion and ViaBackwards.
+
 ## Why
 
 mineflayer's default physics (prismarine-physics) is a close approximation, but it differs from the client in
@@ -59,7 +63,7 @@ cannot reconstruct the skipped vertical movement.
 ## Performance
 
 All bots in a process share one 20 TPS clock. Inside a tick the engine memoises chunk columns and block data and
-reuses its collision boxes, so a player tick costs about 3 µs (`node bench/tick.js`, 50 players on a course of
+reuses its collision boxes, so a player tick costs about 2.7 µs (`node bench/tick.js`, 50 players on a course of
 slabs, fences, water, cobwebs and honey). `node bench/trajectory.js --check` compares a fingerprint of every
 simulated position with `bench/baseline.json`, which is how optimisations are checked to change nothing.
 
@@ -177,7 +181,7 @@ bot.once('spawn', async () => {
 ```
 
 - A* with costs in ticks, so it picks the fastest route: walking, sprinting, slabs and stairs without jumping,
-  jumps, drops, sprint-jumps over gaps, ladders and vines, swimming, and digging through, up and down
+  jumps, drops, sprint-jumps over gaps (also to blocks that are not straight ahead), ladders and vines, swimming, and digging through, up and down
 - keys are chosen by simulating the player a few ticks ahead with this engine: when to sprint, when to jump,
   which corners can be cut
 - turning goes through the mouse model; blocks are broken tick by tick like the game client (face in view,
@@ -253,6 +257,10 @@ See [`test/helpers.js`](test/helpers.js) for a complete in-memory world.
 ```bash
 npm test
 ```
+
+`test/vanilla.json` holds fingerprints of Mojang's own `LocalPlayer` moving through random scenes, recorded from
+13 clients (1.20.4 – 26.4.1); the engine has to repeat every tick bit for bit. Gliding, potion effects, vehicles and
+versions before 1.20.4 are not part of that comparison.
 
 Offline tests for 1.16.5 – 26.1 cover free fall, landing on blocks and slabs, walking and sprinting speed,
 jump height, step-up, walls and corners, sneaking at an edge, input per version, swimming, cobwebs, bubble columns,

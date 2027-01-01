@@ -9,7 +9,7 @@ const WorldView = require('../lib/engine/world')
 const { Terrain } = require('../lib/pathfinder/terrain')
 const { AStar } = require('../lib/pathfinder/astar')
 const { CoarseMap } = require('../lib/pathfinder/coarse')
-const { createRemote, shutdownWorkers } = require('../lib/pathfinder/remote')
+const { createRemote, shutdownWorkers, pool } = require('../lib/pathfinder/remote')
 const goals = require('../lib/pathfinder/goals')
 
 const SETTINGS = { canDig: true, allowParkour: true, maxDropDown: 3, maxDigTicks: 400, tickTimeout: 4000, thinkTimeout: 4000, maxNodes: 200000 }
@@ -68,6 +68,18 @@ test('a worker search can be cancelled', async (t) => {
   job.cancel()
   const r = await job.promise
   assert.ok(['cancelled', 'noPath', 'timeout'].includes(r.status))
+})
+
+test('a worker that dropped the world after a long pause gets it again', async (t) => {
+  t.after(shutdownWorkers)
+  const { remote } = setup()
+  const start = { x: 0, y: 64, z: 0, floor: 64, dig: [], place: [] }
+  const goal = goals.toSpec(new goals.GoalBlock(8, 64, 0))
+  const before = await remote.search(start, goal).promise
+  for (const w of pool) for (const worldKey of w.have.keys()) w.worker.postMessage({ type: 'forget', worldKey })
+  const after = await remote.search(start, goal).promise
+  assert.equal(after.status, 'success')
+  assert.deepEqual(strip(after), strip(before))
 })
 
 test('goal descriptions round-trip', () => {

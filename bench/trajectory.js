@@ -44,7 +44,7 @@ module.exports = function fingerprint (version, players = 12, ticks = 400) {
 if (require.main === module) {
   const path = require('path')
   const file = path.join(__dirname, 'baseline.json')
-  const versions = ['1.16.5', '1.17.1', '1.18.2', '1.20.4', '1.21.1', '1.21.3', '1.21.4', '1.21.5', '1.21.8', '1.21.11', '26.1']
+  const versions = ['1.16.5', '1.17.1', '1.18.2', '1.20.4', '1.21.1', '1.21.3', '1.21.4', '1.21.5', '1.21.8', '1.21.11', '26.1'] // later versions: test/vanilla.test.js
   const out = {}
   for (const v of versions) out[v] = module.exports(v)
   if (process.argv.includes('--save')) {

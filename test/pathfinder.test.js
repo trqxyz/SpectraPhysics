@@ -60,6 +60,15 @@ test('climbs a ladder, jumps a lava gap, crosses water', () => {
   assert.ok(kinds(water).includes('swim'))
 })
 
+test('jumps to single blocks that are not straight ahead, never through a wall', () => {
+  const hop = (w) => { w.fill(1, 63, -20, 20, 63, 20, 'air'); w.set(3, 63, 1, 'stone'); w.set(6, 63, 0, 'stone') }
+  const r = plan(hop, [0, 64, 0], new goals.GoalBlock(6, 64, 0))
+  assert.equal(r.status, 'success')
+  assert.deepEqual(r.path.slice(-2).map(n => n.kind), ['parkour', 'parkour'])
+  const walled = plan(w => { hop(w); w.fill(1, 64, -20, 1, 67, 20, 'stone') }, [0, 64, 0], new goals.GoalBlock(6, 64, 0))
+  assert.equal(walled.status, 'noPath')
+})
+
 test('never steps into lava or onto magma', () => {
   const r = plan(w => {
     w.fill(2, 63, -20, 2, 63, 20, 'magma_block')
